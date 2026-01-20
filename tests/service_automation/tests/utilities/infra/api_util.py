@@ -6,6 +6,7 @@ import pytest
 from ftrs_common.utils.api_url_util import get_api_url
 from loguru import logger
 from playwright.sync_api import APIRequestContext
+
 from utilities.common.resource_name import get_resource_name
 from utilities.infra.api_gateway_util import ApiGatewayToService
 
