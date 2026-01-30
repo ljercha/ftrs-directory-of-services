@@ -624,3 +624,10 @@ x-nhsd-apim:
     - title: Application-restricted with Private Key JWT
       grants:
         app-level3: [ ]
+  # Use per-application (app_default) to guarantee per-client throughput; request 200 tps to provide headroom above the 150 tps NFR and align with backend/API Gateway
+  # Do not use a proxy-level limit here because proxy is a shared cap across all applications; a proxy cap would not guarantee per-app throughput and could unintentionally throttle other apps
+  ratelimiting:
+    app_default:
+      # Request per-application default rate limit of 200 tps -> 200 * 60 = 12,000 per minute
+      timeunit: "minute"
+      limit: 12000
