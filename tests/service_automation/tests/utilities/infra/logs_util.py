@@ -1,5 +1,4 @@
 import re
-from datetime import datetime, timedelta, timezone
 from typing import List, Optional
 
 import boto3
@@ -15,31 +14,50 @@ class CloudWatchLogsWrapper:
             logger.error(f"Error initializing CloudWatch Logs client: {e}")
             raise
 
-    def get_recent_logs(
-        self, log_group_name: str, minutes: int = 5, filter_pattern: str = ""
+    def get_lambda_logs(self, lambda_name: str, filter_pattern: str = "") -> List[dict]:
+        """
+        Convenience method to retrieve logs for a Lambda function by name.
+
+        Args:
+            lambda_name: Name of the Lambda function
+            filter_pattern: CloudWatch Logs filter pattern
+
+        Returns:
+            List of log events
+        """
+        log_group_name = f"/aws/lambda/{lambda_name}"
+        return self.get_logs_by_filter(log_group_name, filter_pattern)
+
+    def find_log_message(self, lambda_name: str, message_pattern: str) -> bool:
+        """
+        Search for a specific message pattern in Lambda logs.
+
+        Args:
+            lambda_name: Name of the Lambda function
+            message_pattern: String pattern to search for
+
+        Returns:
+            True if message pattern is found, False otherwise
+        """
+        log_events = self.get_lambda_logs(lambda_name, filter_pattern=message_pattern)
+        return len(log_events) > 0
+
+    def get_logs_by_filter(
+        self, log_group_name: str, filter_pattern: str = ""
     ) -> List[dict]:
         """
-        Retrieve recent CloudWatch logs for a log group within specified time window.
+        Retrieve CloudWatch logs for a log group using a filter pattern.
 
         Args:
             log_group_name: Name of the CloudWatch log group (e.g., /aws/lambda/function-name)
-            minutes: How many minutes back to search for logs
-            filter_pattern: Optional CloudWatch Logs filter pattern
+            filter_pattern: CloudWatch Logs filter pattern to search for
 
         Returns:
             List of log events with 'timestamp', 'message', and other metadata
         """
         try:
-            end_time = int(datetime.now(timezone.utc).timestamp() * 1000)
-            start_time = int(
-                (datetime.now(timezone.utc) - timedelta(minutes=minutes)).timestamp()
-                * 1000
-            )
-
             params = {
                 "logGroupName": log_group_name,
-                "startTime": start_time,
-                "endTime": end_time,
                 "limit": 10000,
             }
 
@@ -59,39 +77,8 @@ class CloudWatchLogsWrapper:
             return log_events
 
         except ClientError as e:
-            logger.error(f"Error retrieving recent logs from {log_group_name}: {e}")
+            logger.error(f"Error retrieving logs from {log_group_name}: {e}")
             return []
-
-    def get_lambda_logs(
-        self, lambda_name: str, filter_pattern: str = "", minutes: int = 5
-    ) -> List[dict]:
-        """
-        Convenience method to retrieve logs for a Lambda function by name.
-
-        Args:
-            lambda_name: Name of the Lambda function
-            filter_pattern: Optional CloudWatch Logs filter pattern
-            minutes: How many minutes back to search (default: 5)
-
-        Returns:
-            List of log events
-        """
-        log_group_name = f"/aws/lambda/{lambda_name}"
-        return self.get_recent_logs(log_group_name, minutes, filter_pattern)
-
-    def find_log_message(self, lambda_name: str, message_pattern: str) -> bool:
-        """
-        Search for a specific message pattern in Lambda logs.
-
-        Args:
-            lambda_name: Name of the Lambda function
-            message_pattern: String pattern to search for
-
-        Returns:
-            True if message pattern is found, False otherwise
-        """
-        log_events = self.get_lambda_logs(lambda_name, filter_pattern=message_pattern)
-        return len(log_events) > 0
 
 
 # ==================== Standalone Log Helper Functions ====================

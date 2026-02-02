@@ -435,7 +435,7 @@ class OdsETLPipelineLogBase(LogBase):
         message="Fetching organisation uuid for ods code {ods_code} failed, resource type {type} returned.",
     )
     ETL_TRANSFORMER_033 = LogReference(
-        level=WARNING,
+        level=INFO,
         message="Organisation not found in database for ods code {ods_code}.",
     )
     ETL_TRANSFORMER_034 = LogReference(
