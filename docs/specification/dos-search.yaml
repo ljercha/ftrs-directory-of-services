@@ -631,3 +631,8 @@ x-nhsd-apim:
       # 150 transactions per second -> 150 * 60 = 9,000 per minute
       timeunit: "minute"
       limit: 9000
+    # Per-application (per-subscription / per-api-key) quota to ensure fair usage between clients.
+    # 10 transactions per second -> 10 * 60 = 600 per minute per application
+    app_default:
+      timeunit: "minute"
+      limit: 600
