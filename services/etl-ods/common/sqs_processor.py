@@ -90,37 +90,52 @@ def process_sqs_records(
     batch_item_failures = []
 
     for record in records:
-        metadata = extract_record_metadata(record)
-        message_id = metadata["message_id"]
-        receive_count = metadata["receive_count"]
-
-        _log_processing_start(logger, message_id, len(records))
-
         try:
+            metadata = extract_record_metadata(record)
+            message_id = metadata["message_id"]
+            receive_count = metadata["receive_count"]
+
+            _log_processing_start(logger, message_id, len(records))
+
             process_function(record)
             _log_processing_success(logger, message_id)
 
         except UnrecoverableError as unrecoverable_error:
+            # Extract message_id directly from record if metadata extraction failed
+            message_id = record.get("messageId", "unknown")
             handle_unrecoverable_error(message_id, unrecoverable_error, logger)
             send_to_dlq(record, logger, dlq_queue_suffix)
 
         except PermanentProcessingError as permanent_error:
+            message_id = record.get("messageId", "unknown")
             handle_permanent_error(message_id, permanent_error, logger)
             # Permanent errors are consumed immediately (no DLQ)
 
         except RetryableProcessingError as retryable_error:
+            message_id = record.get("messageId", "unknown")
+            receive_count = int(
+                record.get("attributes", {}).get("ApproximateReceiveCount", 1)
+            )
             handle_retryable_error(message_id, receive_count, retryable_error, logger)
             _handle_retryable_error(
                 message_id, receive_count, logger, batch_item_failures
             )
 
         except RateLimitError as rate_limit_error:
+            message_id = record.get("messageId", "unknown")
+            receive_count = int(
+                record.get("attributes", {}).get("ApproximateReceiveCount", 1)
+            )
             handle_rate_limit_error(message_id, receive_count, rate_limit_error, logger)
             _handle_retryable_error(
                 message_id, receive_count, logger, batch_item_failures
             )
 
         except Exception as error:
+            message_id = record.get("messageId", "unknown")
+            receive_count = int(
+                record.get("attributes", {}).get("ApproximateReceiveCount", 1)
+            )
             handle_general_error(message_id, receive_count, error, logger)
             _handle_retryable_error(
                 message_id, receive_count, logger, batch_item_failures

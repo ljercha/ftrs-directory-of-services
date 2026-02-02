@@ -66,7 +66,7 @@ DEFAULT_QUEUE_VISIBILITY_TIMEOUT_SECONDS = 2  # SQS visibility timeout for test 
 QUEUE_POLL_INTERVAL_SECONDS = 2  # How often to check queue state
 
 # CloudWatch Logs timing
-LOG_POLL_TIMEOUT_SECONDS = 45  # Max time to wait for logs to appear
+LOG_POLL_TIMEOUT_SECONDS = 90  # Max time to wait for logs to appear
 LOG_POLL_INTERVAL_SECONDS = 5  # How often to check for logs
 
 # Data verification
@@ -631,11 +631,20 @@ def create_test_message(
 
     # Malformed JSON - special case with raw string
     if message_type == "malformed_json":
-        context.test_message_raw = (
-            '{"organisation": {malformed'
-            if queue_type == "transform"
-            else '{"path": "test-org", "body": {malformed'
-        )
+        # Include correlation_id and request_id before the malformed part
+        # so Lambda can extract them before parsing fails
+        if queue_type == "transform":
+            context.test_message_raw = (
+                f'{{"correlation_id": "{correlation_id}", '
+                f'"request_id": "{request_id}", '
+                f'"organisation": {{malformed'
+            )
+        else:
+            context.test_message_raw = (
+                f'{{"correlation_id": "{correlation_id}", '
+                f'"request_id": "{request_id}", '
+                f'"path": "test-org", "body": {{malformed'
+            )
         return
 
     # Messages that differ between transform and load

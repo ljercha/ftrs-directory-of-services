@@ -1,4 +1,6 @@
 import re
+import time
+from datetime import datetime, timedelta, timezone
 from typing import List, Optional
 
 import boto3
@@ -28,22 +30,46 @@ class CloudWatchLogsWrapper:
         log_group_name = f"/aws/lambda/{lambda_name}"
         return self.get_logs_by_filter(log_group_name, filter_pattern)
 
-    def find_log_message(self, lambda_name: str, message_pattern: str) -> bool:
+    def find_log_message(
+        self,
+        lambda_name: str,
+        message_pattern: str,
+        timeout: int = 90,
+        interval: int = 5,
+    ) -> bool:
         """
-        Search for a specific message pattern in Lambda logs.
+        Search for a specific message pattern in Lambda logs with polling.
 
         Args:
             lambda_name: Name of the Lambda function
             message_pattern: String pattern to search for
+            timeout: Maximum seconds to poll for logs (default: 90)
+            interval: Seconds between polling attempts (default: 5)
 
         Returns:
             True if message pattern is found, False otherwise
         """
-        log_events = self.get_lambda_logs(lambda_name, filter_pattern=message_pattern)
-        return len(log_events) > 0
+        elapsed = 0
+        while elapsed < timeout:
+            log_events = self.get_lambda_logs(
+                lambda_name, filter_pattern=message_pattern
+            )
+            if log_events:
+                logger.info(
+                    f"Found log message '{message_pattern}' in {lambda_name} after {elapsed}s"
+                )
+                return True
+            time.sleep(interval)
+            elapsed += interval
+            logger.info(f"Log message not found yet, retrying... ({elapsed}s elapsed)")
+
+        logger.warning(
+            f"Log message '{message_pattern}' not found in {lambda_name} after {timeout}s"
+        )
+        return False
 
     def get_logs_by_filter(
-        self, log_group_name: str, filter_pattern: str = ""
+        self, log_group_name: str, filter_pattern: str = "", minutes: int = 15
     ) -> List[dict]:
         """
         Retrieve CloudWatch logs for a log group using a filter pattern.
@@ -51,13 +77,23 @@ class CloudWatchLogsWrapper:
         Args:
             log_group_name: Name of the CloudWatch log group (e.g., /aws/lambda/function-name)
             filter_pattern: CloudWatch Logs filter pattern to search for
+            minutes: How many minutes back to search (default: 15)
 
         Returns:
             List of log events with 'timestamp', 'message', and other metadata
         """
         try:
+            # Add time window to avoid searching entire log history
+            end_time = int(datetime.now(timezone.utc).timestamp() * 1000)
+            start_time = int(
+                (datetime.now(timezone.utc) - timedelta(minutes=minutes)).timestamp()
+                * 1000
+            )
+
             params = {
                 "logGroupName": log_group_name,
+                "startTime": start_time,
+                "endTime": end_time,
                 "limit": 10000,
             }
 
