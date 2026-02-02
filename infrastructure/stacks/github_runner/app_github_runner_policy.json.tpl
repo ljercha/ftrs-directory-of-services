@@ -179,6 +179,7 @@
                         "alias/${project}-*-secrets-manager-kms",
                         "alias/${project}-*-ssm-kms",
                         "alias/${project}-*-s3-kms",
+                        "alias/${project}-*-sqs-kms",
                         "alias/${project}-*-dms-kms"
                     ]
                 }
