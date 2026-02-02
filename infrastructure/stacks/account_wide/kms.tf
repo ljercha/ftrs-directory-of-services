@@ -4,7 +4,28 @@ module "sqs_encryption_key" {
   account_id       = data.aws_caller_identity.current.account_id
   aws_service_name = "sqs.amazonaws.com"
   description      = "Encryption key for SQS queues in ${var.environment} environment"
+
+  additional_policy_statements = [
+    {
+      Sid    = "AllowGitHubRunnerAccess"
+      Effect = "Allow"
+      Principal = {
+        AWS = [
+          "arn:aws:iam::${data.aws_caller_identity.current.account_id}:role/${local.account_prefix}-${var.app_github_runner_role_name}",
+          "arn:aws:iam::${data.aws_caller_identity.current.account_id}:role/${local.account_prefix}-${var.account_github_runner_role_name}"
+        ]
+      }
+      Action = [
+        "kms:Decrypt",
+        "kms:Encrypt",
+        "kms:GenerateDataKey*",
+        "kms:DescribeKey"
+      ]
+      Resource = "*"
+    }
+  ]
 }
+
 
 module "secrets_manager_encryption_key" {
   source           = "../../modules/kms"
