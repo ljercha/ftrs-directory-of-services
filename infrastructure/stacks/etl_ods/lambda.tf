@@ -19,14 +19,13 @@ resource "aws_lambda_layer_version" "common_packages_layer" {
 }
 
 module "extractor_lambda" {
-  source           = "../../modules/lambda"
-  function_name    = "${local.resource_prefix}-${var.extractor_name}"
-  description      = "Lambda to extract ODS organizations and send to transform queue"
-  handler          = var.extractor_lambda_handler
-  runtime          = var.lambda_runtime
-  s3_bucket_name   = local.artefacts_bucket
-  s3_key           = "${local.artefact_base_path}/${var.project}-${var.stack_name}-${var.extractor_name}.zip"
-  source_code_hash = data.aws_s3_object.extractor_lambda.checksum_sha256
+  source         = "../../modules/lambda"
+  function_name  = "${local.resource_prefix}-${var.extractor_name}"
+  description    = "Lambda to extract ODS organizations and send to transform queue"
+  handler        = var.extractor_lambda_handler
+  runtime        = var.lambda_runtime
+  s3_bucket_name = local.artefacts_bucket
+  s3_key         = "${local.artefact_base_path}/${var.project}-${var.stack_name}-${var.extractor_name}.zip"
 
   ignore_source_code_hash = false
   s3_key_version_id       = data.aws_s3_object.extractor_lambda_package.version_id
@@ -82,7 +81,6 @@ module "transformer_lambda" {
   runtime                        = var.lambda_runtime
   s3_bucket_name                 = local.artefacts_bucket
   s3_key                         = "${local.artefact_base_path}/${var.project}-${var.stack_name}-${var.transformer_name}.zip"
-  source_code_hash               = data.aws_s3_object.transformer_lambda.checksum_sha256
   ignore_source_code_hash        = false
   s3_key_version_id              = data.aws_s3_object.transformer_lambda_package.version_id
   timeout                        = var.transformer_lambda_connection_timeout
@@ -142,14 +140,13 @@ resource "aws_lambda_event_source_mapping" "transform_queue_trigger" {
 }
 
 module "consumer_lambda" {
-  source           = "../../modules/lambda"
-  function_name    = "${local.resource_prefix}-${var.consumer_name}"
-  description      = "Lambda to consume queue data in the etl pipeline"
-  handler          = var.consumer_lambda_handler
-  runtime          = var.lambda_runtime
-  s3_bucket_name   = local.artefacts_bucket
-  s3_key           = "${local.artefact_base_path}/${var.project}-${var.stack_name}-${var.consumer_name}.zip"
-  source_code_hash = data.aws_s3_object.consumer_lambda.checksum_sha256
+  source         = "../../modules/lambda"
+  function_name  = "${local.resource_prefix}-${var.consumer_name}"
+  description    = "Lambda to consume queue data in the etl pipeline"
+  handler        = var.consumer_lambda_handler
+  runtime        = var.lambda_runtime
+  s3_bucket_name = local.artefacts_bucket
+  s3_key         = "${local.artefact_base_path}/${var.project}-${var.stack_name}-${var.consumer_name}.zip"
 
   ignore_source_code_hash = false
   s3_key_version_id       = data.aws_s3_object.consumer_lambda_package.version_id
