@@ -16,13 +16,9 @@ on:
   workflow_dispatch:
     # checkov:skip=CKV_GHA_7:Inputs reviewed and approved
     inputs:
-      tag:
-        description: "Specify the tag to be used for deployment"
-        required: true
-        type: string
-      application_tag:
-        description: "Specify the application tag to be used for deployment"
-        required: true
+      ref:
+        description: "Specify the Git tag to be used for deployment (e.g. v1.1.0-pre.1)"
+        required: false
         type: string
       environment:
         description: "Deployment environment"
@@ -41,6 +37,8 @@ jobs:
   metadata:
     name: "Get CI/CD metadata"
     uses: ./.github/workflows/metadata.yaml
+    with:
+      ref: ${{ inputs.ref }}
 
   quality-checks:
     name: "Quality checks for ${{ needs.metadata.outputs.environment }} deployment"
@@ -54,31 +52,62 @@ jobs:
       type: app
       build_timestamp: ${{ needs.metadata.outputs.build_timestamp }}
       skip_dirs: "services/dos-ui,services/read-only-viewer"
+      ref: ${{ inputs.ref }}
     secrets: inherit
+
+  prepare-toggle-artifacts:
+    name: "Prepare Toggle artifacts"
+    needs:
+      - metadata
+      - quality-checks
+    uses: ./.github/workflows/prepare-toggle-artifacts.yaml
+    with:
+      environment: ${{ needs.metadata.outputs.environment }}
+      workspace: ${{ needs.metadata.outputs.workspace }}
+      ref: ${{ inputs.ref }}
+
+  check-stack-toggles:
+    name: "Check stack toggles for ${{ needs.metadata.outputs.environment }}"
+    needs:
+      - metadata
+      - prepare-toggle-artifacts
+    uses: ./.github/workflows/check-stack-toggles.yaml
+    with:
+      environment: ${{ needs.metadata.outputs.environment }}
+      workspace: ${{ needs.metadata.outputs.workspace }}
+      ref: ${{ inputs.ref }}    
 
   build-services:
     name: "Build ${{ matrix.name }}"
     needs:
       - metadata
       - quality-checks
+      - check-stack-toggles
     strategy:
       fail-fast: false
       matrix:
         include:
           - name: "python"
             build_type: "package"
+            build_enabled: true
           - name: "crud-apis"
             build_type: "service"
+            build_enabled: true
           - name: "data-migration"
             build_type: "service"
+            build_enabled: true
           - name: "read-only-viewer"
             build_type: "service"
+            build_enabled: ${{ needs.check-stack-toggles.outputs.read_only_viewer_enabled == 'true' }}
           - name: "etl-ods"
             build_type: "service"
+            build_enabled: true
           - name: "dos-search"
             build_type: "service"
+            build_enabled: true
           - name: "dos-ui"
             build_type: "service"
+            build_enabled: ${{ needs.check-stack-toggles.outputs.ui_enabled == 'true' }}
     uses: ./.github/workflows/build-project.yaml
     with:
       name: ${{ matrix.name }}
@@ -88,8 +117,9 @@ jobs:
       environment: ${{ needs.metadata.outputs.mgmt_environment }}
       repo_name: ${{ needs.metadata.outputs.reponame }}
       workspace: ${{ needs.metadata.outputs.workspace }}
-      application_tag: ${{ inputs.application_tag || 'latest' }}
       type: app
+      ref: ${{ inputs.ref }}
+      build_enabled: ${{ matrix.build_enabled }}
     secrets: inherit
 
   build-sandbox-containers:
@@ -106,7 +136,7 @@ jobs:
       name: ${{ matrix.name }}
       commit_hash: ${{ needs.metadata.outputs.commit_hash }}
       environment: ${{ needs.metadata.outputs.environment }}
-      application_tag: ${{ inputs.application_tag || 'latest' }}
+      ref: ${{ inputs.ref }}
     secrets:
       ACCOUNT_ID: ${{ secrets.ACCOUNT_ID }}
       PROXYGEN_URL: ${{ secrets.PROXYGEN_URL }}
@@ -119,33 +149,39 @@ jobs:
     uses: ./.github/workflows/static-code-analysis.yaml
     with:
       environment: ${{ needs.metadata.outputs.environment }}
+      ref: ${{ inputs.ref }}
     secrets: inherit
 
-  prepare-toggle-artifacts:
-    name: "Prepare Toggle artifacts"
+  deploy-toggle-infrastructure:
+    name: "Deploy toggle infrastructure to the ${{ needs.metadata.outputs.environment }} environment"
     needs:
       - metadata
-      - perform-code-analysis
-    uses: ./.github/workflows/prepare-toggle-artifacts.yaml
+      - build-services
+      - check-stack-toggles
+    uses: ./.github/workflows/deploy-application-infrastructure.yaml
     with:
       environment: ${{ needs.metadata.outputs.environment }}
       workspace: ${{ needs.metadata.outputs.workspace }}
-      tag: ${{ inputs.tag }}
+      ref: ${{ inputs.ref }}
+      workflow_timeout: 30
+      stacks: "['app_config']"
+      skip_manual_approval: "true"
+    secrets: inherit
 
   deploy-application-infrastructure:
     name: "Deploy application infrastructure to the ${{ needs.metadata.outputs.environment }} environment"
     needs:
       - metadata
       - build-services
-      - prepare-toggle-artifacts
+      - check-stack-toggles
+      - deploy-toggle-infrastructure
     uses: ./.github/workflows/deploy-application-infrastructure.yaml
     with:
       environment: ${{ needs.metadata.outputs.environment }}
       workspace: ${{ needs.metadata.outputs.workspace }}
-      application_tag: ${{ inputs.application_tag || 'latest' }}
-      tag: ${{ inputs.tag }}
-      commit_hash: ${{ needs.metadata.outputs.commit_hash }}
+      ref: ${{ inputs.ref }}
       workflow_timeout: 30
+      stacks: "['database', 'crud_apis', 'data_migration', 'read_only_viewer', 'opensearch', 'etl_ods', 'dos_search', 'is_performance', 'ui']"
     secrets: inherit
 
   deploy-proxy-to-apim:
@@ -159,12 +195,14 @@ jobs:
       matrix:
         api_name:
           - dos-search
+          - dos-ingest
           # Add more API names here as needed
     with:
       environment: ${{ needs.metadata.outputs.environment }}
       workspace: ${{ needs.metadata.outputs.workspace }}
       api_name: ${{ matrix.api_name }}
       apim_env: ${{ needs.metadata.outputs.environment == 'dev' && 'internal-dev' || needs.metadata.outputs.environment == 'test' && 'internal-qa' || needs.metadata.outputs.environment }}
+      ref: ${{ inputs.ref }}
     secrets:
       ACCOUNT_ID: ${{ secrets.ACCOUNT_ID }}
       AWS_REGION: ${{ vars.AWS_REGION }}
@@ -186,6 +224,7 @@ jobs:
   #     function_name: "ftrs-dos-${{ needs.metadata.outputs.environment }}-data-migration-queue-populator-lambda"
   #     queue_name: "ftrs-dos-${{ needs.metadata.outputs.environment }}-data-migration-dms-events"
   #     type: app
+  #     ref: ${{ inputs.ref }}
   #   secrets: inherit
 
   export-dynamodb-to-s3:
@@ -203,6 +242,7 @@ jobs:
       environment: ${{ needs.metadata.outputs.environment }}
       type: app
       action: export
+      ref: ${{ inputs.ref }}
     secrets: inherit
 
   restore-dynamodb-from-s3:
@@ -217,18 +257,8 @@ jobs:
       workspace: ${{ needs.metadata.outputs.workspace }}
       action: import
       type: app
+      ref: ${{ inputs.ref }}
     secrets: inherit
-
-  check-stack-toggles:
-    name: "Check stack toggles for ${{ needs.metadata.outputs.environment }}"
-    needs:
-      - metadata
-      - deploy-application-infrastructure
-    uses: ./.github/workflows/check-stack-toggles.yaml
-    with:
-      environment: ${{ needs.metadata.outputs.environment }}
-      workspace: ${{ needs.metadata.outputs.workspace }}
-      tag: ${{ inputs.tag }}
 
   deploy-open-search-indexes:
     name: "Deploy OpenSearch indexes to ${{ needs.metadata.outputs.environment }}"
@@ -245,50 +275,33 @@ jobs:
       aws_region: ${{ vars.AWS_REGION }}
     secrets: inherit
 
-  deploy-ui:
-    name: "Deploy dos-ui to ${{ needs.metadata.outputs.environment }}"
-    if: needs.check-stack-toggles.outputs.ui_enabled == 'true'
+  deploy-frontend-services:
+    name: "Deploy ${{ matrix.name }} to ${{ needs.metadata.outputs.environment }}"
     concurrency:
-      group: "${{ needs.metadata.outputs.environment }}-${{ needs.metadata.outputs.workspace }}-dos-ui"
+      group: "${{ needs.metadata.outputs.environment }}-${{ needs.metadata.outputs.workspace }}-${{ matrix.name }}"
       cancel-in-progress: false
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: "dos-ui"
+            enabled: ${{ needs.check-stack-toggles.outputs.ui_enabled }}
+          - name: "read-only-viewer"
+            enabled: ${{ needs.check-stack-toggles.outputs.read_only_viewer_enabled }}
     needs:
       - metadata
       - check-stack-toggles
       - deploy-application-infrastructure
     uses: ./.github/workflows/deploy-frontend-project.yaml
     with:
-      name: "dos-ui"
+      name: ${{ matrix.name }}
+      enabled: ${{ matrix.enabled }}
       build_type: "service"
-      python_version: ${{ needs.metadata.outputs.python_version }}
-      commit_hash: ${{ needs.metadata.outputs.commit_hash }}
       environment: ${{ needs.metadata.outputs.environment }}
       repo_name: ${{ needs.metadata.outputs.reponame }}
       workspace: ${{ needs.metadata.outputs.workspace }}
-      application_tag: ${{ inputs.application_tag || 'latest' }}
       type: "app"
-    secrets: inherit
-
-  deploy-read-only-viewer:
-    name: "Deploy read-only-viewer to ${{ needs.metadata.outputs.environment }}"
-    if: needs.check-stack-toggles.outputs.read_only_viewer_enabled == 'true'
-    concurrency:
-      group: "${{ needs.metadata.outputs.environment }}-${{ needs.metadata.outputs.workspace }}-read-only-viewer"
-      cancel-in-progress: false
-    needs:
-      - metadata
-      - check-stack-toggles
-      - deploy-application-infrastructure
-    uses: ./.github/workflows/deploy-frontend-project.yaml
-    with:
-      name: "read-only-viewer"
-      build_type: "service"
-      python_version: ${{ needs.metadata.outputs.python_version }}
-      commit_hash: ${{ needs.metadata.outputs.commit_hash }}
-      environment: ${{ needs.metadata.outputs.environment }}
-      repo_name: ${{ needs.metadata.outputs.reponame }}
-      workspace: ${{ needs.metadata.outputs.workspace }}
-      application_tag: ${{ inputs.application_tag || 'latest' }}
-      type: "app"
+      ref: ${{ inputs.ref }}
     secrets: inherit
 
   deploy-data-migration-service:
@@ -305,12 +318,11 @@ jobs:
       name: "data-migration"
       build_type: "service"
       python_version: ${{ needs.metadata.outputs.python_version }}
-      commit_hash: ${{ needs.metadata.outputs.commit_hash }}
       environment: ${{ needs.metadata.outputs.environment }}
       repo_name: ${{ needs.metadata.outputs.reponame }}
       workspace: ${{ needs.metadata.outputs.workspace }}
-      application_tag: ${{ inputs.application_tag || 'latest' }}
       type: "app"
+      ref: ${{ inputs.ref }}
     secrets: inherit
 
   service-automation-tests:
@@ -343,36 +355,50 @@ jobs:
       environment: ${{ needs.metadata.outputs.environment }}
       workspace: ${{ needs.metadata.outputs.workspace }}
       commit_hash: ${{ needs.metadata.outputs.commit_hash }}
-      tag: ${{ inputs.tag }}
+      ref: ${{ inputs.ref }}
       test_tag: ${{ matrix.tag }}
       test_type: ${{ matrix.type }}
       type: app
+      deployment_type: "development"
     secrets: inherit
 
   generate-prerelease:
     name: "Generate prerelease tag"
     needs:
-      - deploy-ui
-      - deploy-read-only-viewer
+      - deploy-frontend-services
       - service-automation-tests
     if: >
       always() &&
       github.event_name == 'push' &&
       github.ref == 'refs/heads/main' &&
-      (needs.deploy-ui.result == 'success' || needs.deploy-ui.result == 'skipped') &&
-      (needs.deploy-read-only-viewer.result == 'success' || needs.deploy-read-only-viewer.result == 'skipped') &&
+      (needs.deploy-frontend-services.result == 'success' || needs.deploy-frontend-services.result == 'skipped') &&
       needs.service-automation-tests.result == 'success'
     uses: ./.github/workflows/generate-prerelease.yaml
+    secrets: inherit
+
+  stage-prerelease-artefacts:
+    name: "Stage ${{ matrix.name }} artefacts for prerelease ${{ needs.generate-prerelease.outputs.prerelease_tag }}"
+    needs:
+      - metadata
+      - generate-prerelease
+    uses: ./.github/workflows/promote-artefacts.yaml
+    with:
+      repo_name: ${{ needs.metadata.outputs.reponame }}
+      artefact_promotion_type: "stage"
+      type: app
+      prerelease_tag: ${{ needs.generate-prerelease.outputs.prerelease_tag }}
+      ref: ${{ inputs.ref }}
     secrets: inherit
 
   check-pipeline-status:
     name: "Check Pipeline Status"
     needs:
-      - deploy-ui
-      - deploy-read-only-viewer
+      - deploy-application-infrastructure
+      - deploy-frontend-services
       - deploy-data-migration-service
       - service-automation-tests
       - export-dynamodb-to-s3
+      - stage-prerelease-artefacts
     if: always()
     uses: ./.github/workflows/pipeline-status-check.yaml
 
@@ -386,11 +412,11 @@ jobs:
       # - migrate-data
       - export-dynamodb-to-s3
       - restore-dynamodb-from-s3
-      - deploy-ui
-      - deploy-read-only-viewer
+      - deploy-frontend-services
       - deploy-data-migration-service
       - service-automation-tests
       - generate-prerelease
+      - stage-prerelease-artefacts
       - check-pipeline-status
     if: always()
     uses: ./.github/workflows/slack-notifications.yaml

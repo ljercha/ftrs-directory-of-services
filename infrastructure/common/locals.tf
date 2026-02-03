@@ -8,7 +8,18 @@ locals {
   root_domain_name  = "${var.environment}.${var.root_domain_name}"
   s3_logging_bucket = "${local.account_prefix}-${var.s3_logging_bucket_name}"
 
-  artefact_base_path = var.release_tag != "" ? "releases/${var.release_tag}" : "${terraform.workspace}/${var.commit_hash}"
+  is_release_candidate = var.release_tag != "" && can(regex("^v\\d+\\.\\d+\\.\\d+-rc\\.\\d+$", var.release_tag))
+  is_release           = var.release_tag != "" && !local.is_release_candidate
+
+  artefact_base_path = (
+    local.is_release_candidate
+    ? "release-candidates/${var.release_tag}" :
+    local.is_release
+    ? "releases/${var.release_tag}" :
+    terraform.workspace == "default"
+    ? "development/latest" :
+    "development/${terraform.workspace}"
+  )
 
   # Deploy certain resources (e.g., databases, backup SSM) only in default Terraform workspace.
   is_primary_environment = terraform.workspace == "default"
@@ -28,7 +39,7 @@ locals {
 
   s3_trust_store_bucket_name = "${local.account_prefix}-${var.s3_trust_store_bucket_name}"
 
-  trust_store_file_path = "${var.environment}/truststore.pem"
+  trust_store_file_path = "${var.environment}/truststore-${var.stack_name}.pem"
 
   env_sso_roles = [
     for role in var.sso_roles : "arn:aws:iam::${local.account_id}:role/aws-reserved/sso.amazonaws.com/${var.aws_region}/${role}"
@@ -47,4 +58,7 @@ locals {
 
   # Will be used by dos-search stack
   opensearch_index_name = "${var.index_base}${local.workspace_suffix}"
+
+  appconfig_lambda_extension_aws_account_id = "282860088358" # gitleaks:allow
+  appconfig_lambda_extension_layer_arn      = "arn:aws:lambda:${var.aws_region}:${local.appconfig_lambda_extension_aws_account_id}:layer:AWS-AppConfig-Extension:207"
 }

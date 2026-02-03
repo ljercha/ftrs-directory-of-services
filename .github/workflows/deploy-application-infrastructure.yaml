@@ -1,8 +1,8 @@
 name: Deploy application infrastructure workflow
 
 permissions:
-      id-token: write
-      contents: read
+  id-token: write
+  contents: read
 on:
   workflow_call:
     inputs:
@@ -20,16 +20,16 @@ on:
         required: false
         default: "dos"
         type: string
-      tag:
-        description: "The git tag identifying the timeline in the repository to deploy from"
+      ref:
+        description: >
+          "The branch, tag or SHA to to deploy for development or testing purposes.
+          Not used for official releases."
         required: false
         type: string
       release_tag:
-        description: "The git tag identifying the timeline in the repository to deploy from"
-        required: false
-        type: string
-      application_tag:
-        description: "The application tag identifying the timeline in the repository to deploy from"
+        description: >
+          "The release version tag to deploy (e.g. v1.4.0 or v1.4.0-rc.1).
+          Required for release and release-candidate deployments only."
         required: false
         type: string
       workflow_timeout:
@@ -37,10 +37,6 @@ on:
         required: false
         default: 5
         type: number
-      commit_hash:
-        description: "The commit hash, set by the CI/CD pipeline workflow"
-        required: false
-        type: string
       type:
         description: "The type of permissions (e.g., account, app)"
         required: false
@@ -51,6 +47,16 @@ on:
         required: false
         default: "['database', 'crud_apis', 'data_migration', 'read_only_viewer', 'opensearch', 'etl_ods', 'dos_search', 'is_performance', 'ui', 'app_config']"
         type: string
+      skip_manual_approval:
+        description: "Whether to skip the manual approval step"
+        required: false
+        default: "false"
+        type: string
+      skip_manual_approval_environments:
+        description: "A comma-separated list of environments where manual approval should be skipped"
+        required: false
+        default: "dev,test,int"
+        type: string
     outputs:
       plan_result:
         description: "The Terraform plan output"
@@ -59,21 +65,18 @@ on:
         description: "The status of the deployment"
         value: ${{ jobs.deploy_summary.outputs.deploy_status }}
 
-
 jobs:
   plan-application-infrastructure:
     name: "Plan application infrastructure deployment to ${{ inputs.environment }} "
     concurrency:
-      group: "${{ inputs.environment }}-${{ inputs.tag || inputs.workspace}}"
+      group: "${{ inputs.environment }}-${{ inputs.ref || inputs.workspace}}"
       cancel-in-progress: false
     uses: ./.github/workflows/deploy-infrastructure.yaml
     with:
       environment: ${{ inputs.environment }}
       workspace: ${{ inputs.workspace }}
       stacks: ${{ inputs.stacks }}
-      application_tag: ${{ inputs.application_tag }}
-      commit_hash: ${{ inputs.commit_hash }}
-      tag: ${{ inputs.tag }}
+      ref: ${{ inputs.ref }}
       release_tag: ${{ inputs.release_tag }}
       action: plan
       type: ${{ inputs.type }}
@@ -84,7 +87,7 @@ jobs:
 
   manual-approval-application-infra:
     name: "Manual approval for deployment of application infrastructure to the ${{ inputs.environment }} environment"
-    if: ${{ needs.plan-application-infrastructure.outputs.plan_result == 'true' }}
+    if: needs.plan-application-infrastructure.outputs.plan_result == 'true' && (inputs.skip_manual_approval != 'true' || !contains(format(',{0},', inputs.skip_manual_approval_environments), format(',{0},', inputs.environment)))
     needs:
       - plan-application-infrastructure
     runs-on: ubuntu-latest
@@ -100,19 +103,19 @@ jobs:
 
   apply-application-infrastructure:
     name: "Apply application infrastructure deployment to ${{ inputs.environment }}"
+    if: always() && needs.plan-application-infrastructure.result == 'success' && (needs.manual-approval-application-infra.result == 'success' || needs.manual-approval-application-infra.result == 'skipped')
     concurrency:
-      group: "${{ inputs.environment }}-${{ inputs.tag || inputs.workspace}}"
+      group: "${{ inputs.environment }}-${{ inputs.ref || inputs.workspace}}"
       cancel-in-progress: false
     needs:
+      - plan-application-infrastructure
       - manual-approval-application-infra
     uses: ./.github/workflows/deploy-infrastructure.yaml
     with:
       environment: ${{ inputs.environment }}
       workspace: ${{ inputs.workspace }}
       stacks: ${{ inputs.stacks }}
-      application_tag: ${{ inputs.application_tag }}
-      commit_hash: ${{ inputs.commit_hash }}
-      tag: ${{ inputs.tag }}
+      ref: ${{ inputs.ref }}
       release_tag: ${{ inputs.release_tag }}
       action: apply
       type: ${{ inputs.type }}
