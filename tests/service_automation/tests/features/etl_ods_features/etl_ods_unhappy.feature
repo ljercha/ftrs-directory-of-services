@@ -56,10 +56,10 @@ Feature: ETL Event Flow - Error Handling
     And the "load" queue should have 0 messages
     And the "load" DLQ should have 0 messages
 
-  Scenario: Consumer message with 400 error goes to DLQ
-    Given I have a consumer message that will fail with 400
+  Scenario: Consumer message with 422 error goes to DLQ
+    Given I have a consumer message that will fail with 422
     When the "load" lambda processes the message
-    Then the logs for the message should contain "Permanent failure (status 400)"
+    Then the logs for the message should contain "Unrecoverable failure (HTTP_422)"
     And the logs for the message should contain "Sending to DLQ immediately"
     And the logs for the message should contain "Processing failed for message id"
     And the message should be moved to "load" DLQ immediately
@@ -70,7 +70,7 @@ Feature: ETL Event Flow - Error Handling
   Scenario: Transform message with malformed JSON goes straight to DLQ
     Given I have a transform message with malformed JSON
     When the "transform" lambda processes the message
-    Then the logs for the message should contain "Poison message (MalformedJSON)"
+    Then the logs for the message should contain "Unrecoverable failure (MalformedJSON)"
     And the logs for the message should contain "Sending to DLQ immediately"
     And the logs for the message should contain "Processing failed for message id"
     And the message should be moved to "transform" DLQ immediately
@@ -80,7 +80,7 @@ Feature: ETL Event Flow - Error Handling
   Scenario: Transform message with missing required fields goes straight to DLQ
     Given I have a transform message with missing required fields
     When the "transform" lambda processes the message
-    Then the logs for the message should contain "Poison message"
+    Then the logs for the message should contain "Unrecoverable failure (MissingRequiredFields)"
     And the logs for the message should contain "Sending to DLQ immediately"
     And the logs for the message should contain "missing required fields"
     And the message should be moved to "transform" DLQ immediately
@@ -90,7 +90,7 @@ Feature: ETL Event Flow - Error Handling
   Scenario: Transform message with invalid FHIR structure goes straight to DLQ
     Given I have a transform message with invalid FHIR structure
     When the "transform" lambda processes the message
-    Then the logs for the message should contain "Poison message"
+    Then the logs for the message should contain "Unrecoverable failure"
     And the logs for the message should contain "Sending to DLQ immediately"
     And the message should be moved to "transform" DLQ immediately
     And the "transform" queue should have 0 messages
@@ -99,7 +99,7 @@ Feature: ETL Event Flow - Error Handling
   Scenario: Consumer message with malformed JSON goes straight to DLQ
     Given I have a consumer message with malformed JSON
     When the "load" lambda processes the message
-    Then the logs for the message should contain "Poison message (MalformedJSON)"
+    Then the logs for the message should contain "Unrecoverable failure (MalformedJSON)"
     And the logs for the message should contain "Sending to DLQ immediately"
     And the logs for the message should contain "Processing failed for message id"
     And the message should be moved to "load" DLQ immediately
@@ -111,6 +111,7 @@ Feature: ETL Event Flow - Error Handling
     When the "load" lambda processes the message
     Then the logs for the message should contain "Message id"
     And the logs for the message should contain "missing required fields"
+    And the logs for the message should contain "Unrecoverable failure (MissingRequiredFields)"
     And the logs for the message should contain "Sending to DLQ immediately"
     And the message should be moved to "load" DLQ immediately
     And the "load" queue should have 0 messages
@@ -119,7 +120,7 @@ Feature: ETL Event Flow - Error Handling
   Scenario: Consumer message with invalid structure goes straight to DLQ
     Given I have a consumer message with invalid structure
     When the "load" lambda processes the message
-    Then the logs for the message should contain "Poison message"
+    Then the logs for the message should contain "Unrecoverable failure"
     And the logs for the message should contain "Sending to DLQ immediately"
     And the message should be moved to "load" DLQ immediately
     And the "load" queue should have 0 messages

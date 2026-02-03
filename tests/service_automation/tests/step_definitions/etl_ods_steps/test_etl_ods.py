@@ -667,7 +667,17 @@ def create_test_message(
                 **_build_base_message(correlation_id, request_id),
             },
             "invalid_structure": lambda: _build_transform_message(
-                {"resourceType": "NotAnOrganization", "invalid_structure": True},
+                {
+                    "resourceType": "Organization",
+                    "identifier": [
+                        {
+                            "system": "https://fhir.nhs.uk/Id/ods-organization-code",
+                            "value": "TEST123",
+                        }
+                    ],
+                    "name": None,  # Invalid - name is required but None
+                    "active": "not-a-boolean",  # Invalid - should be boolean
+                },
                 correlation_id,
                 request_id,
             ),
@@ -702,8 +712,8 @@ def create_test_message(
                 },
                 **_build_base_message(correlation_id, request_id),
             },
-            "400": lambda: _build_load_message(
-                "test-org-400",
+            "422": lambda: _build_load_message(
+                "00000000-0000-0000-0000-00000000000b",
                 {
                     "resourceType": "Organization",
                     "invalid_field": "causes validation error",
@@ -712,19 +722,22 @@ def create_test_message(
                 request_id,
             ),
             "missing_fields": lambda: {
-                "path": "test-org-missing-fields",
+                "path": "00000000-0000-0000-0000-00000000000c",
                 **_build_base_message(correlation_id, request_id),
             },
             "invalid_structure": lambda: _build_load_message(
-                "test-org-invalid",
+                "00000000-0000-0000-0000-00000000000d",
                 {"resourceType": "NotAnOrganization", "invalid_structure": True},
                 correlation_id,
                 request_id,
             ),
             "valid": lambda: kwargs.get("message")
             or _build_load_message(
-                kwargs.get("path", "test-org-id-123"),
-                {**_get_valid_org_data(), "id": kwargs.get("path", "test-org-id-123")},
+                kwargs.get("path", "00000000-0000-0000-0000-0000000000aa"),
+                {
+                    **_get_valid_org_data(),
+                    "id": kwargs.get("path", "00000000-0000-0000-0000-0000000000aa"),
+                },
                 correlation_id,
                 request_id,
             ),
